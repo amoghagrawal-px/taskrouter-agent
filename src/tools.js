@@ -53,61 +53,22 @@ export async function executeToolStep({
   geminiClient,
   model,
   abortSignal,
+  allowSearch = true,
 }) {
   const systemInstruction = TOOL_SYSTEM_INSTRUCTIONS[step.tool] || TOOL_SYSTEM_INSTRUCTIONS.writer;
   const prompt = buildStepPrompt({ goal, step, priorResults });
-  const useGoogleSearch = step.tool === 'search';
+  const useGoogleSearch = allowSearch && step.tool === 'search';
 
   const request = { model, systemInstruction, prompt, abortSignal };
 
-  // Non-search steps: unchanged. The runner owns retry, fallback and re-plan.
   if (!useGoogleSearch) {
     return geminiClient.generate({ ...request, useGoogleSearch: false });
   }
-
-  try {
-    return await generateWithTimeout(
-      geminiClient,
-      { ...request, useGoogleSearch: true },
-      SEARCH_TIMEOUT_MS,
-    );
-  } catch (err) {
-    if (abortSignal?.aborted || err?.name === 'AbortError') throw err;
-
-    // Live search failed (503, 429, empty answer or timeout): answer without grounding.
-    let result;
-    let lastError = err;
-    for (let attempt = 0; attempt < FALLBACK_ATTEMPTS && !result; attempt += 1) {
-      try {
-        result = await generateWithTimeout(
-          geminiClient,
-          { ...request, useGoogleSearch: false },
-          FALLBACK_TIMEOUT_MS,
-        );
-      } catch (retryErr) {
-        lastError = retryErr;
-        if (abortSignal?.aborted || retryErr?.name === 'AbortError') throw retryErr;
-        if (attempt < FALLBACK_ATTEMPTS - 1) await sleep(FALLBACK_BACKOFF_MS);
-      }
-    }
-    if (!result) throw lastError;
-
-    return {
-      ...result,
-      text: DEGRADED_NOTE + '\n\n' + result.text,
-      degraded: true,
-      degradedReason: DEGRADED_NOTE,
-    };
-  }
+  return generateWithTimeout(geminiClient, { ...request, useGoogleSearch: true }, SEARCH_TIMEOUT_MS);
 }
 
-const SEARCH_TIMEOUT_MS = 12000;
-const FALLBACK_TIMEOUT_MS = 15000;
-const FALLBACK_ATTEMPTS = 2;
-const FALLBACK_BACKOFF_MS = 1500;
-const DEGRADED_NOTE = "Live search was unavailable, so this answer uses the model's own knowledge.";
-
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const DEGRADED_NOTE = "Live search was unavailable, so this answer uses the model's own knowledge.";
+const SEARCH_TIMEOUT_MS = 10000;
 
 // Calls the model and cancels the request itself if it runs past `ms`.
 async function generateWithTimeout(geminiClient, request, ms) {
@@ -126,7 +87,7 @@ async function generateWithTimeout(geminiClient, request, ms) {
   try {
     return await geminiClient.generate({ ...request, abortSignal: controller.signal });
   } catch (err) {
-    if (timedOut && !parent?.aborted) throw new Error('Request timed out');
+    if (timedOut && !parent?.aborted) throw new Error('Search timed out');
     throw err;
   } finally {
     clearTimeout(timer);

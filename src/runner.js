@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { isAbortError } from './geminiClient.js';
 import { generatePlan, generateReplan } from './planner.js';
 import { routePlannerModel, routeStep } from './router.js';
-import { executeToolStep } from './tools.js';
+import { executeToolStep, DEGRADED_NOTE } from './tools.js';
 
 export class ResilienceExhaustedError extends Error {
   constructor(message, { attemptLog = [], lastError = null } = {}) {
@@ -362,6 +362,44 @@ export async function runTaskRouter({
         throw stepErr;
       }
 
+      if (step.tool === 'search') {
+        try {
+          const degraded = await executeToolStep({
+            step,
+            goal,
+            priorResults: completedResults,
+            geminiClient,
+            model: config.models.fallback,
+            abortSignal,
+            allowSearch: false,
+          });
+          step.status = 'done';
+          step.degraded = true;
+          step.model = config.models.fallback;
+          step.attempts = stepErr.attemptLog?.length || 3;
+          step.fallbackUsed = true;
+          step.attemptLog = stepErr.attemptLog || [];
+          step.statusDetail = 'Live search unavailable; answered without search';
+          step.output = DEGRADED_NOTE + '\n\n' + degraded.text;
+          step.sources = [];
+          step.searchQueries = [];
+          step.durationMs = Date.now() - stepStart;
+          delete step.error;
+          completedResults.push({
+            id: step.id,
+            stepNumber: step.stepNumber,
+            title: step.title,
+            tool: step.tool,
+            output: step.output,
+            sources: step.sources,
+          });
+          emit('step_updated', { ...step });
+          idx += 1;
+          continue;
+        } catch (degradeErr) {
+          if (isAbortError(degradeErr)) throw degradeErr;
+        }
+      }
       step.status = 'failed';
       step.error = stepErr.lastError?.message || stepErr.message;
       step.attempts = stepErr.attemptLog?.length || 3;
