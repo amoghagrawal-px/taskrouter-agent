@@ -1,178 +1,242 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TaskRouter Agent — Gemini Multi-Model Planner &amp; Router</title>
-    <link rel="stylesheet" href="/styles.css" />
-  </head>
-  <body>
-    <a class="skip-link" href="#main-content">Skip to main content</a>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TaskRouter Agent</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1f1f1f;--muted:#5f6368;--line:#dadce0;--card:#f4f6f9;--accent:#0b57d0;--ok:#188038;--warn:#b06000;--err:#c5221f}
+@media (prefers-color-scheme:dark){:root{--bg:#131314;--fg:#e3e3e3;--muted:#a8abb0;--line:#37393b;--card:#1e1f20;--accent:#8ab4f8;--ok:#81c995;--warn:#fdd663;--err:#f28b82}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.skip{position:absolute;left:-999px;top:8px;background:var(--accent);color:var(--bg);padding:8px 12px;border-radius:8px}
+.skip:focus{left:8px}
+main{max-width:720px;margin:0 auto;padding:56px 20px 80px}
+h1{font-size:clamp(38px,8vw,60px);font-weight:500;margin:24px 0 8px;text-align:center;letter-spacing:-0.02em}
+.sub{color:var(--muted);margin:0 auto 32px;text-align:center;max-width:520px}
+.box{background:var(--card);border:1px solid var(--line);border-radius:24px;padding:14px 16px}
+.box:focus-within{border-color:var(--muted)}
+.grad{background:linear-gradient(90deg,#4285f4,#9b72cb,#d96570);-webkit-background-clip:text;background-clip:text;color:transparent}
+textarea{width:100%;border:0;outline:0;background:transparent;color:inherit;font:inherit;resize:none;min-height:48px;max-height:200px}
+.row{display:flex;align-items:center;gap:8px;margin-top:6px}
+.count{color:var(--muted);font-size:13px;margin-right:auto}
+.count.bad{color:var(--err)}
+button{font:inherit;cursor:pointer;border-radius:999px;border:1px solid var(--line);background:transparent;color:inherit;padding:8px 16px}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--bg);font-weight:500}
+button:disabled{opacity:.5;cursor:not-allowed}
+button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;justify-content:center;gap:8px;margin:14px 0 0}
+.chips button{font-size:14px;color:var(--muted)}
+.err{color:var(--err);font-size:14px;margin:8px 4px 0;min-height:1em}
+#status{margin:28px 4px 8px;font-size:14px;color:var(--muted)}
+#status.ok{color:var(--ok)}#status.warn{color:var(--warn)}#status.bad{color:var(--err)}
+ol{list-style:none;margin:0;padding:0}
+li.step{display:flex;gap:12px;padding:14px 4px;border-top:1px solid var(--line)}
+.dot{flex:none;width:10px;height:10px;border-radius:50%;margin-top:8px;background:var(--muted)}
+.running .dot{background:var(--accent);animation:p 1s infinite}
+.done .dot{background:var(--ok)}.failed .dot{background:var(--err)}
+@keyframes p{50%{opacity:.3}}
+@media (prefers-reduced-motion:reduce){.running .dot{animation:none}}
+.title{font-weight:500}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.tag{font-size:12px;border:1px solid var(--line);border-radius:999px;padding:1px 8px;color:var(--muted)}
+.tag.warn{color:var(--warn);border-color:var(--warn)}
+.why,.stepErr{font-size:14px;color:var(--muted);margin:4px 0 0}
+.stepErr{color:var(--err)}
+h2{font-size:16px;font-weight:500;margin:32px 4px 8px}
+#result{white-space:pre-wrap;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px;overflow-wrap:anywhere}
+footer{margin-top:40px;color:var(--muted);font-size:13px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<a class="skip" href="#goal">Skip to goal input</a>
+<main id="main">
+  <h1>Task<span class="grad">Router</span> Agent</h1>
+  <p class="sub">Give it a goal. It plans, picks a tool and model for each step, and adapts when something fails.</p>
 
-    <header class="site-header">
-      <div class="container header-inner">
-        <div>
-          <p class="eyebrow">Multi-Model Gemini Agent</p>
-          <h1>TaskRouter Agent</h1>
-          <p class="subtitle">
-            Breaks a goal into 3–5 structured steps, routes each step to Search, Summarizer, or
-            Writer on the right Gemini model, and executes sequentially with automatic retry,
-            fallback, and re-planning.
-          </p>
-        </div>
+  <div class="box">
+    <label for="goal" class="sr" style="position:absolute;left:-999px">Your goal</label>
+    <textarea id="goal" rows="2" placeholder="What should the agent do?" aria-describedby="count goalError"></textarea>
+    <div class="row">
+      <span id="count" class="count">0 / 500</span>
+      <button id="cancel" type="button" hidden>Stop</button>
+      <button id="clear" type="button">Clear</button>
+      <button id="run" type="button" class="primary">Run agent</button>
+    </div>
+  </div>
+  <p id="goalError" class="err" role="alert"></p>
 
-        <aside class="config-card" aria-label="Active Gemini model configuration">
-          <h2 class="config-title">Model Routing Policy</h2>
-          <dl class="config-grid" id="model-config-list">
-            <div>
-              <dt>Planner</dt>
-              <dd id="cfg-planner">Loading…</dd>
-            </div>
-            <div>
-              <dt>Fast (Search / Summary)</dt>
-              <dd id="cfg-fast">Loading…</dd>
-            </div>
-            <div>
-              <dt>Quality (Writer)</dt>
-              <dd id="cfg-quality">Loading…</dd>
-            </div>
-            <div>
-              <dt>Fallback</dt>
-              <dd id="cfg-fallback">Loading…</dd>
-            </div>
-          </dl>
-          <p class="api-status" id="api-key-status" role="status" aria-live="polite">
-            Checking server readiness…
-          </p>
-        </aside>
-      </div>
-    </header>
+  <div class="chips" id="examples" aria-label="Example goals">
+    <button type="button" data-goal="Write a one-page brief on WebGPU adoption: find current facts, draft the brief, then summarize it in 3 bullets.">WebGPU brief</button>
+    <button type="button" data-goal="Plan a promo for my college tech event: research ideas, write 3 captions, then summarize into a one-page plan.">Event promo plan</button>
+    <button type="button" data-goal="Compare two note-taking apps, draft a recommendation email, and summarize it in 2 lines.">App comparison</button>
+  </div>
 
-    <main id="main-content" class="container main-layout" tabindex="-1">
-      <section class="panel" aria-labelledby="goal-heading">
-        <div class="panel-header">
-          <h2 id="goal-heading">1. Enter Goal</h2>
-          <span class="badge-note">Sequential 3–5 Step Execution</span>
-        </div>
+  <div id="status" role="status" aria-live="polite"></div>
+  <ol id="steps" aria-label="Agent steps"></ol>
 
-        <div class="examples-block">
-          <span class="examples-label" id="examples-label">Try an example goal:</span>
-          <div class="examples-row" role="group" aria-labelledby="examples-label">
-            <button
-              type="button"
-              class="btn btn-example"
-              data-goal="Research the current state of WebGPU browser support, summarize the key limitations, and write a short adoption brief for an engineering team."
-            >
-              WebGPU Adoption Brief
-            </button>
-            <button
-              type="button"
-              class="btn btn-example"
-              data-goal="Find recent breakthroughs in solid-state EV batteries, distill the top 3 commercial milestones, and write an executive update email."
-            >
-              EV Battery Update
-            </button>
-            <button
-              type="button"
-              class="btn btn-example"
-              data-goal="Research best practices for accessible high-contrast web design under WCAG 2.2, summarize core rules, and write a developer checklist."
-            >
-              WCAG 2.2 Checklist
-            </button>
-          </div>
-        </div>
+  <section id="resultWrap" hidden>
+    <h2>Result</h2>
+    <div id="result" tabindex="0"></div>
+  </section>
 
-        <form id="goal-form" novalidate>
-          <div class="field-group">
-            <label for="goal-input" class="field-label">Goal description</label>
-            <textarea
-              id="goal-input"
-              name="goal"
-              rows="3"
-              maxlength="500"
-              required
-              aria-required="true"
-              aria-describedby="goal-help goal-char-count goal-error"
-              placeholder="Example: Research current trends in edge AI inference, summarize the tradeoffs, and draft a concise technical overview."
-            ></textarea>
-            <div class="input-meta">
-              <p id="goal-help" class="help-text">
-                3 to <span id="max-goal-chars">500</span> characters. Press
-                <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (or <kbd>Cmd</kbd>+<kbd>Enter</kbd>) to run.
-              </p>
-              <p id="goal-char-count" class="char-count" aria-live="polite">0 / 500 characters</p>
-            </div>
-            <p id="goal-error" class="error-banner" role="alert" hidden></p>
-          </div>
+  <footer id="models"></footer>
+</main>
 
-          <div class="form-actions">
-            <button type="submit" id="run-btn" class="btn btn-primary">Run Agent</button>
-            <button type="button" id="cancel-btn" class="btn btn-danger" hidden>Cancel Run</button>
-            <button type="button" id="clear-btn" class="btn btn-secondary">Clear</button>
-          </div>
-        </form>
-      </section>
+<script>
+const $ = (id) => document.getElementById(id);
+const el = { goal:$('goal'), count:$('count'), err:$('goalError'), run:$('run'), cancel:$('cancel'),
+  clear:$('clear'), status:$('status'), steps:$('steps'), wrap:$('resultWrap'), result:$('result'),
+  models:$('models'), examples:$('examples') };
+const cfg = { min: 3, max: 500 };
+let steps = [], controller = null, running = false;
 
-      <section
-        class="panel"
-        id="pipeline-section"
-        aria-labelledby="pipeline-heading"
-        aria-busy="false"
-      >
-        <div class="panel-header">
-          <h2 id="pipeline-heading">2. Routed Execution Pipeline</h2>
-          <span class="step-summary-count" id="step-summary-count" aria-live="polite"></span>
-        </div>
+function mk(tag, cls, text) { const n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
+const toArr = (d) => Array.isArray(d) ? d : (d && (d.steps || (d.plan && (d.plan.steps || d.plan)))) || [];
+const first = (o, keys) => { for (const k of keys) if (o && o[k] != null && o[k] !== '') return o[k]; return ''; };
 
-        <div id="live-status" class="live-status" role="status" aria-live="polite" aria-atomic="true">
-          Ready. Submit a goal to generate a plan and stream step execution.
-        </div>
+function norm(s, i) {
+  return {
+    id: first(s, ['id', 'stepId', 'index', 'number']) !== '' ? first(s, ['id', 'stepId', 'index', 'number']) : i + 1,
+    title: first(s, ['title', 'description', 'task', 'name', 'goal', 'instruction']) || ('Step ' + (i + 1)),
+    tool: first(s, ['tool', 'toolName']),
+    model: first(s, ['model', 'modelUsed']),
+    why: first(s, ['reason', 'rationale', 'why', 'routingReason']),
+    status: String(first(s, ['status']) || 'pending').toLowerCase(),
+    error: first(s, ['error', 'errorMessage']),
+    attempts: Number(first(s, ['attempts', 'attempt', 'retries']) || 0),
+    degraded: !!(s && s.degraded),
+    fallback: !!(s && (s.fallback || s.fallbackUsed || s.usedFallback)),
+  };
+}
+function upsert(raw) {
+  const s = norm(raw, steps.length);
+  const i = steps.findIndex((x) => String(x.id) === String(s.id));
+  if (i >= 0) steps[i] = { ...steps[i], ...s, title: s.title.startsWith('Step ') && steps[i].title ? steps[i].title : s.title };
+  else steps.push(s);
+}
+function render() {
+  el.steps.replaceChildren(...steps.map((s) => {
+    const li = mk('li', 'step ' + s.status);
+    li.append(mk('span', 'dot'));
+    const body = mk('div');
+    body.append(mk('div', 'title', s.title));
+    const meta = mk('div', 'meta');
+    meta.append(mk('span', 'tag', s.status));
+    if (s.tool) meta.append(mk('span', 'tag', 'tool: ' + s.tool));
+    if (s.model) meta.append(mk('span', 'tag', s.model));
+    if (s.fallback) meta.append(mk('span', 'tag warn', 'fallback model'));
+    if (s.degraded) meta.append(mk('span', 'tag warn', 'degraded'));
+    if (s.attempts > 1) meta.append(mk('span', 'tag warn', 'retried'));
+    body.append(meta);
+    if (s.why) body.append(mk('p', 'why', s.why));
+    if (s.error && s.status === 'failed') body.append(mk('p', 'stepErr', String(s.error)));
+    li.append(body);
+    return li;
+  }));
+}
+function say(msg, cls) { el.status.textContent = msg; el.status.className = cls || ''; }
 
-        <div id="run-error" class="error-banner" role="alert" hidden></div>
+function setRunning(v) {
+  running = v;
+  el.run.disabled = v; el.clear.disabled = v; el.goal.readOnly = v; el.cancel.hidden = !v;
+  el.examples.querySelectorAll('button').forEach((b) => (b.disabled = v));
+}
+function updateCount() {
+  const n = el.goal.value.trim().length;
+  el.count.textContent = n + ' / ' + cfg.max;
+  el.count.classList.toggle('bad', n > cfg.max);
+  el.goal.style.height = 'auto';
+  el.goal.style.height = Math.min(el.goal.scrollHeight, 200) + 'px';
+}
+function validate() {
+  const g = el.goal.value.trim();
+  let msg = '';
+  if (!g) msg = 'Please enter a goal.';
+  else if (g.length < cfg.min) msg = 'Goal must be at least ' + cfg.min + ' characters.';
+  else if (g.length > cfg.max) msg = 'Goal must be ' + cfg.max + ' characters or fewer.';
+  el.err.textContent = msg;
+  el.goal.toggleAttribute('aria-invalid', !!msg);
+  if (msg) { el.goal.focus(); return null; }
+  return g;
+}
 
-        <div id="planner-meta" class="planner-meta" hidden></div>
+function handle(name, d) {
+  switch (name) {
+    case 'planning_started': say('Planning…'); break;
+    case 'planning_status': say(first(d, ['message', 'status', 'detail']) || 'Planning…'); break;
+    case 'plan_created':
+      steps = []; toArr(d).forEach((s) => upsert(s)); render();
+      say('Plan ready: ' + steps.length + ' steps.'); break;
+    case 'step_updated': upsert(d); render(); break;
+    case 'replan_started':
+      say('A step failed. Re-planning… ' + (first(d, ['reason', 'message']) || ''), 'warn'); break;
+    case 'replan_created': {
+      const arr = toArr(d);
+      if (arr.length) { arr.forEach((s) => upsert(s)); render(); }
+      say('Re-plan created. Continuing.', 'warn'); break;
+    }
+    case 'run_completed': finish(d); break;
+  }
+}
+function finish(d) {
+  const arr = toArr(d);
+  if (arr.length) { steps = []; arr.forEach((s) => upsert(s)); render(); }
+  const done = steps.filter((s) => s.status === 'done' || s.status === 'completed').length;
+  const failed = steps.filter((s) => s.status === 'failed').length;
+  if (!steps.length && d && d.error) say('Run failed: ' + d.error, 'bad');
+  else if (failed === 0 && d && d.status !== 'failed') say('All ' + done + ' steps completed.', 'ok');
+  else say(done + ' of ' + steps.length + ' steps done, ' + failed + ' failed.' + (d && d.error ? ' ' + d.error : ''), failed && done ? 'warn' : 'bad');
+  if (d && d.finalOutput) { el.result.textContent = d.finalOutput; el.wrap.hidden = false; }
+}
 
-        <ol
-          id="steps-list"
-          class="steps-list"
-          aria-label="Sequential agent steps. Use Tab or Arrow Up and Down on step headers to navigate."
-        ></ol>
-      </section>
+async function run() {
+  if (running) return;
+  const goal = validate(); if (!goal) return;
+  steps = []; render(); el.wrap.hidden = true; el.result.textContent = '';
+  setRunning(true); say('Starting…');
+  controller = new AbortController();
+  try {
+    const res = await fetch('/api/run', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ goal }), signal: controller.signal });
+    if (!res.ok) { let m = 'Request failed (' + res.status + ').'; try { m = (await res.json()).error || m; } catch (e) {} throw new Error(m); }
+    const reader = res.body.getReader(); const dec = new TextDecoder(); let buf = '';
+    for (;;) {
+      const { value, done } = await reader.read(); if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n\n')) >= 0) {
+        const block = buf.slice(0, i); buf = buf.slice(i + 2);
+        let name = 'message'; const data = [];
+        block.split('\n').forEach((l) => {
+          if (l.startsWith('event:')) name = l.slice(6).trim();
+          else if (l.startsWith('data:')) data.push(l.slice(5).trim());
+        });
+        if (!data.length) continue;
+        try { handle(name, JSON.parse(data.join('\n'))); } catch (e) { console.error(e); }
+      }
+    }
+  } catch (e) {
+    if (e.name === 'AbortError') say('Stopped.', 'warn'); else say(e.message || 'Something went wrong.', 'bad');
+  } finally { setRunning(false); controller = null; }
+}
 
-      <section class="panel" id="final-section" aria-labelledby="final-heading" hidden>
-        <div class="panel-header">
-          <h2 id="final-heading">3. Final Result</h2>
-          <div class="final-actions">
-            <button
-              type="button"
-              id="copy-btn"
-              class="btn btn-secondary"
-              aria-label="Copy final result text to clipboard"
-            >
-              Copy Output
-            </button>
-            <span id="copy-status" class="copy-feedback" role="status" aria-live="polite"></span>
-          </div>
-        </div>
+el.run.addEventListener('click', run);
+el.cancel.addEventListener('click', () => controller && controller.abort());
+el.clear.addEventListener('click', () => { el.goal.value = ''; steps = []; render(); el.wrap.hidden = true; say(''); el.err.textContent = ''; updateCount(); el.goal.focus(); });
+el.goal.addEventListener('input', updateCount);
+el.goal.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); run(); } });
+el.examples.addEventListener('click', (e) => { const b = e.target.closest('button[data-goal]'); if (b && !running) { el.goal.value = b.dataset.goal; updateCount(); el.goal.focus(); } });
 
-        <div
-          id="final-output"
-          class="final-output"
-          tabindex="0"
-          aria-label="Final agent output"
-        ></div>
-
-        <div id="final-sources" class="sources-panel" hidden></div>
-      </section>
-    </main>
-
-    <footer class="site-footer">
-      <div class="container footer-inner">
-        <p>TaskRouter Agent — Powered exclusively by Gemini models with Google Search grounding.</p>
-        <p>Keyboard: <kbd>Tab</kbd> to move controls, <kbd>↑</kbd>/<kbd>↓</kbd> across step cards.</p>
-      </div>
-    </footer>
-
-    <script type="module" src="/app.js"></script>
-  </body>
+fetch('/api/config').then((r) => r.json()).then((c) => {
+  const max = first(c, ['maxGoalLength']) || (c.limits && c.limits.maxGoalLength);
+  const min = first(c, ['minGoalLength']) || (c.limits && c.limits.minGoalLength);
+  if (max) cfg.max = Number(max); if (min) cfg.min = Number(min);
+  const m = c.models; if (m && typeof m === 'object') el.models.textContent = 'Models: ' + Object.entries(m).map(([k, v]) => k + ' ' + v).join(' · ');
+  updateCount();
+}).catch(() => updateCount());
+updateCount();
+</script>
+</body>
 </html>
