@@ -1,0 +1,18 @@
+{
+  "name": "taskrouter-agent",
+  "version": "1.0.0",
+  "description": "TaskRouter Agent: Gemini-powered multi-model task planner, tool router, and sequential executor with live streaming UI.",
+  "type": "module",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "express": "^5.0.0"
+  }
+}

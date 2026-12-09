@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TaskRouter Agent — Gemini Multi-Model Planner &amp; Router</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <a class="skip-link" href="#main-content">Skip to main content</a>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <div>
+          <p class="eyebrow">Multi-Model Gemini Agent</p>
+          <h1>TaskRouter Agent</h1>
+          <p class="subtitle">
+            Breaks a goal into 3–5 structured steps, routes each step to Search, Summarizer, or
+            Writer on the right Gemini model, and executes sequentially with automatic retry,
+            fallback, and re-planning.
+          </p>
+        </div>
+
+        <aside class="config-card" aria-label="Active Gemini model configuration">
+          <h2 class="config-title">Model Routing Policy</h2>
+          <dl class="config-grid" id="model-config-list">
+            <div>
+              <dt>Planner</dt>
+              <dd id="cfg-planner">Loading…</dd>
+            </div>
+            <div>
+              <dt>Fast (Search / Summary)</dt>
+              <dd id="cfg-fast">Loading…</dd>
+            </div>
+            <div>
+              <dt>Quality (Writer)</dt>
+              <dd id="cfg-quality">Loading…</dd>
+            </div>
+            <div>
+              <dt>Fallback</dt>
+              <dd id="cfg-fallback">Loading…</dd>
+            </div>
+          </dl>
+          <p class="api-status" id="api-key-status" role="status" aria-live="polite">
+            Checking server readiness…
+          </p>
+        </aside>
+      </div>
+    </header>
+
+    <main id="main-content" class="container main-layout" tabindex="-1">
+      <section class="panel" aria-labelledby="goal-heading">
+        <div class="panel-header">
+          <h2 id="goal-heading">1. Enter Goal</h2>
+          <span class="badge-note">Sequential 3–5 Step Execution</span>
+        </div>
+
+        <div class="examples-block">
+          <span class="examples-label" id="examples-label">Try an example goal:</span>
+          <div class="examples-row" role="group" aria-labelledby="examples-label">
+            <button
+              type="button"
+              class="btn btn-example"
+              data-goal="Research the current state of WebGPU browser support, summarize the key limitations, and write a short adoption brief for an engineering team."
+            >
+              WebGPU Adoption Brief
+            </button>
+            <button
+              type="button"
+              class="btn btn-example"
+              data-goal="Find recent breakthroughs in solid-state EV batteries, distill the top 3 commercial milestones, and write an executive update email."
+            >
+              EV Battery Update
+            </button>
+            <button
+              type="button"
+              class="btn btn-example"
+              data-goal="Research best practices for accessible high-contrast web design under WCAG 2.2, summarize core rules, and write a developer checklist."
+            >
+              WCAG 2.2 Checklist
+            </button>
+          </div>
+        </div>
+
+        <form id="goal-form" novalidate>
+          <div class="field-group">
+            <label for="goal-input" class="field-label">Goal description</label>
+            <textarea
+              id="goal-input"
+              name="goal"
+              rows="3"
+              maxlength="500"
+              required
+              aria-required="true"
+              aria-describedby="goal-help goal-char-count goal-error"
+              placeholder="Example: Research current trends in edge AI inference, summarize the tradeoffs, and draft a concise technical overview."
+            ></textarea>
+            <div class="input-meta">
+              <p id="goal-help" class="help-text">
+                3 to <span id="max-goal-chars">500</span> characters. Press
+                <kbd>Ctrl</kbd>+<kbd>Enter</kbd> (or <kbd>Cmd</kbd>+<kbd>Enter</kbd>) to run.
+              </p>
+              <p id="goal-char-count" class="char-count" aria-live="polite">0 / 500 characters</p>
+            </div>
+            <p id="goal-error" class="error-banner" role="alert" hidden></p>
+          </div>
+
+          <div class="form-actions">
+            <button type="submit" id="run-btn" class="btn btn-primary">Run Agent</button>
+            <button type="button" id="cancel-btn" class="btn btn-danger" hidden>Cancel Run</button>
+            <button type="button" id="clear-btn" class="btn btn-secondary">Clear</button>
+          </div>
+        </form>
+      </section>
+
+      <section
+        class="panel"
+        id="pipeline-section"
+        aria-labelledby="pipeline-heading"
+        aria-busy="false"
+      >
+        <div class="panel-header">
+          <h2 id="pipeline-heading">2. Routed Execution Pipeline</h2>
+          <span class="step-summary-count" id="step-summary-count" aria-live="polite"></span>
+        </div>
+
+        <div id="live-status" class="live-status" role="status" aria-live="polite" aria-atomic="true">
+          Ready. Submit a goal to generate a plan and stream step execution.
+        </div>
+
+        <div id="run-error" class="error-banner" role="alert" hidden></div>
+
+        <div id="planner-meta" class="planner-meta" hidden></div>
+
+        <ol
+          id="steps-list"
+          class="steps-list"
+          aria-label="Sequential agent steps. Use Tab or Arrow Up and Down on step headers to navigate."
+        ></ol>
+      </section>
+
+      <section class="panel" id="final-section" aria-labelledby="final-heading" hidden>
+        <div class="panel-header">
+          <h2 id="final-heading">3. Final Result</h2>
+          <div class="final-actions">
+            <button
+              type="button"
+              id="copy-btn"
+              class="btn btn-secondary"
+              aria-label="Copy final result text to clipboard"
+            >
+              Copy Output
+            </button>
+            <span id="copy-status" class="copy-feedback" role="status" aria-live="polite"></span>
+          </div>
+        </div>
+
+        <div
+          id="final-output"
+          class="final-output"
+          tabindex="0"
+          aria-label="Final agent output"
+        ></div>
+
+        <div id="final-sources" class="sources-panel" hidden></div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <p>TaskRouter Agent — Powered exclusively by Gemini models with Google Search grounding.</p>
+        <p>Keyboard: <kbd>Tab</kbd> to move controls, <kbd>↑</kbd>/<kbd>↓</kbd> across step cards.</p>
+      </div>
+    </footer>
+
+    <script type="module" src="/app.js"></script>
+  </body>
+</html>
