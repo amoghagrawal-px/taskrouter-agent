@@ -58,11 +58,24 @@ export async function executeToolStep({
   const prompt = buildStepPrompt({ goal, step, priorResults });
   const useGoogleSearch = step.tool === 'search';
 
-  return geminiClient.generate({
-    model,
-    systemInstruction,
-    prompt,
-    useGoogleSearch,
-    abortSignal,
-  });
+  const request = { model, systemInstruction, prompt, abortSignal };
+  const canDegrade = (e) =>
+    e?.isRateLimit === true ||
+    e?.status === 429 ||
+    /429|RESOURCE_EXHAUSTED|quota|empty response/i.test(String(e?.message || e));
+
+  try {
+    return await geminiClient.generate({ ...request, useGoogleSearch });
+  } catch (err) {
+    if (!useGoogleSearch || abortSignal?.aborted || !canDegrade(err)) throw err;
+    // Live search failed (quota or empty answer): answer without grounding instead of failing the step.
+    const result = await geminiClient.generate({ ...request, useGoogleSearch: false });
+    const note = "Live search was unavailable, so this answer uses the model's own knowledge.";
+    return {
+      ...result,
+      text: note + '\n\n' + result.text,
+      degraded: true,
+      degradedReason: note,
+    };
+  }
 }
