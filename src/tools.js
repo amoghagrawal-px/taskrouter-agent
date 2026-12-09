@@ -59,23 +59,42 @@ export async function executeToolStep({
   const useGoogleSearch = step.tool === 'search';
 
   const request = { model, systemInstruction, prompt, abortSignal };
-  const canDegrade = (e) =>
-    e?.isRateLimit === true ||
-    e?.status === 429 ||
-    /429|RESOURCE_EXHAUSTED|quota|empty response/i.test(String(e?.message || e));
+
+  // Non-search steps: unchanged. The runner already handles retry, fallback and re-plan.
+  if (!useGoogleSearch) {
+    return geminiClient.generate({ ...request, useGoogleSearch: false });
+  }
+
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  const withTimeout = (promise, ms) => {
+    let timer;
+    const limit = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Request timed out')), ms);
+    });
+    return Promise.race([promise, limit]).finally(() => clearTimeout(timer));
+  };
 
   try {
-    return await geminiClient.generate({ ...request, useGoogleSearch });
+    return await withTimeout(geminiClient.generate({ ...request, useGoogleSearch: true }), 15000);
   } catch (err) {
-    if (!useGoogleSearch || abortSignal?.aborted || !canDegrade(err)) throw err;
-    // Live search failed (quota or empty answer): answer without grounding instead of failing the step.
-    const result = await geminiClient.generate({ ...request, useGoogleSearch: false });
+    if (abortSignal?.aborted || err?.name === 'AbortError') throw err;
+
+    // Live search failed (503, 429, empty answer or timeout): answer without grounding.
+    let result;
+    let lastError = err;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        result = await withTimeout(geminiClient.generate({ ...request, useGoogleSearch: false }), 20000);
+        break;
+      } catch (retryErr) {
+        lastError = retryErr;
+        if (abortSignal?.aborted || retryErr?.name === 'AbortError') throw retryErr;
+        await sleep(1500 * (attempt + 1));
+      }
+    }
+    if (!result) throw lastError;
+
     const note = "Live search was unavailable, so this answer uses the model's own knowledge.";
-    return {
-      ...result,
-      text: note + '\n\n' + result.text,
-      degraded: true,
-      degradedReason: note,
-    };
+    return { ...result, text: note + '\n\n' + result.text, degraded: true, degradedReason: note };
   }
 }
